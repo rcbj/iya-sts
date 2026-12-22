@@ -789,7 +789,10 @@ function rememberedHold(raw) {
 // whether a good session waits or is demoted, never whether a refused one
 // is trusted.
 // ---------------------------------------------------------------------------
-const VERDICT_KINDS = ['guards', 'paths'];
+// `guards` is #212's curve guard, `hash` #3070's hash guard (a kind of its
+// own since the review of #3137: it is asked in product only, and admits a
+// link under `tls.acceptSha224ClientCertificates`), `paths` #201's rules.
+const VERDICT_KINDS = ['guards', 'hash', 'paths'];
 const VERIFIED_TICKET_ENTRIES = CommonProperties.VERIFIED_TICKET_ENTRIES;
 const TICKET_BARRIER_PAUSE_MS =
   CommonProperties.VERIFIED_TICKET_BARRIER_PAUSE_MS;

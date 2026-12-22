@@ -31,6 +31,12 @@ that did not:
   on every node, in every mode, and stays so even after a later full
   handshake of the same certificate passes: that handshake's own tickets
   are recorded, not the refused one's.
+* "Every check that listener asks now" includes the SHA-224 check, which
+  product mode asks and development mode does not, and which
+  `tls.acceptSha224ClientCertificates` waives. A session made in
+  development mode, or while that setting is on, from a chain with a link
+  signed over SHA-224 or SHA3-224 is unverified once it is resumed in
+  product mode with the setting off.
 * The record holds digests only: of the ticket's session ID in TLS 1.3 and
   of the session's master secret in TLS 1.2, under a digest of the
   listener. No ticket or session secret is stored. A row lives exactly as

@@ -353,9 +353,10 @@ async function goodResumes(t, nodes, good, capture, mode) {
           'the client a ticket', JSON.stringify(made));
   t.check(capture.rows.length >= 1 && capture.rows.every(function (args) {
     return args[0] === 'main' && /^tls13:[0-9a-f]{64}$/.test(args[1]) &&
-           JSON.stringify(args[2].slice().sort()) === '["guards","paths"]';
+           JSON.stringify(args[2].slice().sort()) ===
+             '["guards","hash","paths"]';
   }), mode + ': and each ticket it was issued is recorded as verified, ' +
-      'with both kinds', JSON.stringify(capture.rows));
+      'with every kind', JSON.stringify(capture.rows));
   const there = await ask(nodes.b, good, made.session);
   t.check(there.resumed && there.line === 'verified' && there.ms < WAIT_MS,
           mode + ': resumed on B with the row there, it verifies at once',
@@ -674,7 +675,8 @@ async function run(t) {
             'K. under paranoid PKI mode the broken chain\'s full handshake ' +
             'is demoted', JSON.stringify(underParanoid));
     t.check(capture.rows.length >= 1 && capture.rows.every(function (args) {
-      return JSON.stringify(args[2].slice().sort()) === '["guards","paths"]';
+      return JSON.stringify(args[2].slice().sort()) ===
+             '["guards","hash","paths"]';
     }), 'K. only the good chain\'s tickets are recorded, with the kinds ' +
         'its handshake passed', JSON.stringify(capture.rows));
     const offNow = await ask(nodes.a, broken, underParanoid.session);
