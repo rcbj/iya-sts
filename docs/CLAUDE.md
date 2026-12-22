@@ -156,14 +156,18 @@ search engine or a frozen page holds is lost. A link in a release's page
 names a line's page as `../v1.1.x/ldap.md`.
 
 **A change to the release being written adds a FILE of its own and never
-edits `release-notes/v1.2.0.md`.** Almost every pull request that dropped
+edits `release-notes/v1.3.0.md`** (`v1.2.0.md` until 1.2.0 shipped).
+Almost every pull request that dropped
 out of the develop merge queue on 2026-11-24/25 dropped on a conflict in
 that page, because every change appended at the same spot. The file is
-`_release_notes/v1.2.0/<issue>-<slug>.md` (the slug a few lowercase words
+`_release_notes/v1.3.0/<issue>-<slug>.md` (the slug a few lowercase words
 of the title, hyphenated). That folder keeps the RELEASE's number, not the
-line's: it holds the notes of release 1.2.0, which the `## 1.2.0` section
-of `release-notes/v1.2.0.md` gathers, and it goes when that release is
-folded in.
+line's: it holds the notes of release 1.3.0, which the `## 1.3.0` section
+of `release-notes/v1.3.0.md` gathers, and it goes when that release is
+folded in. **The first note of a release makes its folder**: git keeps no
+empty one, so between develop's move to a release and its first note the
+page's loop names a folder that is not there, which `tests/release_notes.js`
+allows (and folding such a page is refused).
 
 ```markdown
 ---
@@ -172,7 +176,7 @@ kind: security
 issue: 2220
 pr: 2236
 ---
-The paragraph or paragraphs you would have written under 1.2.0, in
+The paragraph or paragraphs you would have written under 1.3.0, in
 markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
 ```
 
@@ -207,9 +211,9 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
   outline); `####` is fine, and is drawn as `#####` under the note's own
   `####`. Two notes for one issue take two slugs.
 * **The page gathers them at build**: `_config.yml` declares the
-  `release_notes` collection with `output: false`, and the `## 1.2.0`
+  `release_notes` collection with `output: false`, and the `## 1.3.0`
   section of the page is a Liquid loop over the notes under
-  `_release_notes/v1.2.0/`, drawn by group (above) and by issue number
+  `_release_notes/v1.3.0/`, drawn by group (above) and by issue number
   within a group. Two notes of one issue come in no fixed order. The
   page's "On this page" list shows `h2` and `h3` only, so it lists the
   release and its groups, not the notes, which is what rcbj asked for.
@@ -273,7 +277,7 @@ reader should look for.
 and `nav_order`. Jekyll's `minima` theme renders it. The search index is the
 one file a script writes, and it writes it into the built site rather than
 into this directory (*Search*, below). The page of the release being
-written, `release-notes/v1.2.0.md`, is the one page that is ASSEMBLED, by Jekyll itself and not by a script here
+written, `release-notes/v1.3.0.md`, is the one page that is ASSEMBLED, by Jekyll itself and not by a script here
 (*Release notes*, above).
 
 **ONE PAGE IS GENERATED, AND IT IS THE EXCEPTION THAT PARAGRAPH NOW NAMES.**

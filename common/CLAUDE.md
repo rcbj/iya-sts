@@ -13664,8 +13664,9 @@ here checks this tree only, and `../id-proto-debugger/sts` is read-only forever.
 **Moved here verbatim from the root `CLAUDE.md` on 2026-12-14**, when that file was broken up a third time.
 
 
-**`VERSION` at the repo root holds the release, `M.N.O` — `1.2.0` since
-PR #1966 on 2026-11-21 (it was `1.1.1` from 2026-11-20, when 1.1.0 shipped,
+**`VERSION` at the repo root holds the release, `M.N.O` — `1.3.0` since
+develop moved on once 1.2.0 shipped (PR #3107; it was `1.2.0` from PR #1966
+on 2026-11-21, `1.1.1` from 2026-11-20, when 1.1.0 shipped,
 `1.1.0` from 2026-11-13 and `1.0.0` from 2026-11-04, #1298)** — and
 `package.json` carries the same string. **A release that needs an upgrade
 script is never a patch release** (rcbj, 2026-11-13: a user must not have to

@@ -826,9 +826,12 @@ release flag, the patch-per-build of `main` and how to bump a release are in
 ## A release note is a file of its own (#2218, 2026-11-25)
 
 **A change's release note is one new file,
-`docs/_release_notes/v1.2.0/<issue>-<slug>.md` (front matter `title`,
-`kind`, `issue`), and nobody edits `docs/release-notes/v1.2.0.md` for
-1.2.0**: the page gathers the files when the site is built. **Every
+`docs/_release_notes/v1.3.0/<issue>-<slug>.md` (front matter `title`,
+`kind`, `issue`), and nobody edits `docs/release-notes/v1.3.0.md` for
+1.3.0**: the page gathers the files when the site is built. (It was
+`v1.2.0/` and `v1.2.0.md` until 1.2.0 shipped and develop moved on to
+1.3.0; a fix also owed to 1.2.x is ported as `docs/v1.2.x/branching.md`
+says.) **Every
 release has a page of its own there**, `docs/release-notes/vM.N.O.md`,
 for every line (rcbj, 2026-12-18). `docs/CLAUDE.md`, *Release notes*,
 has the format and the fold at release.
